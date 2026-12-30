@@ -7,6 +7,14 @@ from generate import SEED, digest
 
 def plan(mode):
     r = random.Random(SEED+99)
+    if mode=="sequential":
+        # Counterbalance process order: three blocks in one direction, two in the other.
+        orders=[("J2","C6"),("C6","J2"),("J2","C6"),("C6","J2"),("J2","C6")]
+        r.shuffle(orders)
+        for block,order in enumerate(orders,1):
+            for layout in order:
+                yield block,layout,SIZES[-1]
+        return
     for block in range(1, 6 if mode=="full" else 2):
         jobs = [(layout,n) for layout in IDS for n in
                 (SIZES if mode=="full" else [SIZES[-1]])]
@@ -24,8 +32,8 @@ def command(layout,n,base):
     return ["build/scan","run",layout,str(n),"3","5","1000"]
 
 def main(mode):
-    if mode not in ("plan","pilot","full"):
-        sys.exit("Choose plan, pilot, or full")
+    if mode not in ("plan","pilot","full","sequential"):
+        sys.exit("Choose plan, pilot, full, or sequential")
     jobs=list(plan("full" if mode=="plan" else mode))
     if mode=="plan":
         inputs()

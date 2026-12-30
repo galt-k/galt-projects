@@ -41,13 +41,14 @@ size_t load(Input& a, int kind, const string& name) {
     };
     vector<size_t> row_at_slot(n,n);
     for (size_t i=0; i<n; ++i) {
-        size_t slot = kind>=4 ? read_at<uint32_t>(p+header+i*width+17) : i;
+        // Only C4 and C5 permute the allocation slots. C6 allocates in logical order.
+        size_t slot = (kind==4 || kind==5) ? read_at<uint32_t>(p+header+i*width+17) : i;
         require(slot<n && row_at_slot[slot]==n,"invalid permutation");
         row_at_slot[slot]=i;
     }
     if (kind==1) {
         a.ids.resize(n); a.amounts.resize(n); a.statuses.resize(n);
-    } else if (kind==5) {
+    } else if (kind==5 || kind==6) {
         a.owned.resize(n);
     } else {
         a.rows.resize(n); // Never resize again once addresses escape.
@@ -58,7 +59,7 @@ size_t load(Input& a, int kind, const string& name) {
         auto x = row(i);
         if (kind==1) {
             a.ids[i]=x.id; a.amounts[i]=x.cents; a.statuses[i]=x.status;
-        } else if (kind==5) {
+        } else if (kind==5 || kind==6) {
             a.owned[i] = make_unique<Tx>(x);
         } else {
             a.rows[slot]=x;
@@ -68,13 +69,13 @@ size_t load(Input& a, int kind, const string& name) {
     for (size_t i=0; i<n; ++i) {
         Tx expected=row(i);
         Tx actual=kind==1 ? Tx{a.ids[i],a.amounts[i],a.statuses[i]} :
-                  kind==2 ? a.rows[i] : kind==5 ? *a.owned[i] : *a.pointers[i];
+                  kind==2 ? a.rows[i] : (kind==5 || kind==6) ? *a.owned[i] : *a.pointers[i];
         require(expected.id==actual.id && expected.cents==actual.cents &&
                 expected.status==actual.status, "changed logical row");
     }
     return n;
 }
-constexpr Query queries[]{nullptr,columns,contiguous,indirect,indirect,separate};
+constexpr Query queries[]{nullptr,columns,contiguous,indirect,indirect,separate,separate};
 void check(const Input& a, Query q) {
     require(q(a)==a.answer,"sum mismatch");
 }
@@ -112,7 +113,7 @@ int main(int argc, char** argv) try {
     } else if (command=="verify") {
         require(argc>=3,"missing datasets");
         for (int j=2;j<argc;++j) {
-            for (int k=1;k<=5;++k) {
+            for (int k=1;k<=6;++k) {
                 Input a;
                 auto n=load(a,k,argv[j]);
                 check(a,queries[k]);
@@ -120,9 +121,9 @@ int main(int argc, char** argv) try {
             }
         }
     } else {
-        require(command=="run" && argc==7,"run C1..C5 name warm samples milliseconds");
+        require(command=="run" && argc==7,"run C1..C6 name warm samples milliseconds");
         string id=argv[2];
-        require(id.size()==2 && id[0]=='C' && id[1]>='1' && id[1]<='5',"layout");
+        require(id.size()==2 && id[0]=='C' && id[1]>='1' && id[1]<='6',"layout");
         int k=id[1]-'0';
         Input a;
         load(a,k,argv[3]);

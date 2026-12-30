@@ -25,6 +25,7 @@ Money indirect(const Input& a) {
     return total;
 }
 
+// C5 and C6 use identical scan code; allocation order differs in the loader.
 Money separate(const Input& a) {
     Money total = 0;
     for (const auto& tx : a.owned) {

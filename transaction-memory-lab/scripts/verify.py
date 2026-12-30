@@ -5,7 +5,7 @@ from generate import ROOT, DATA, digest, SIZES
 os.chdir(ROOT)
 CP = Path("build/cp").read_text().strip()
 JVM = ["java","-Xms1g","-Xmx1g","-XX:+UseG1GC","-cp",CP]
-IDS = ["J1","J2","J3","C1","C2","C3","C4","C5"]
+IDS = ["J1","J2","J3","C1","C2","C3","C4","C5","C6"]
 
 def inputs():
     fixed = json.loads(Path("checks/manifest.json").read_text())

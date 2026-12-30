@@ -11,9 +11,9 @@ Research notebook · 29 December 2026 · Pilot and hardware diagnostic checkpoin
 | 3. Hypotheses | Recorded | Five predictions before timing |
 | 4. Model | Storage sizes checked | Cache and bandwidth models remain illustrative |
 | 5. Design | Defined | Fixed data, preserved predicate order and planned process rounds |
-| 6. Implementation | Verified | Eight reference layouts and 72 correctness checks passed |
-| 7. Measurements | Pilot and J1/J2 diagnostic complete | Main multi-size study pending |
-| 8. Analysis | Pending | Investigator interprets results first, then a targeted follow-up |
+| 6. Implementation | Verified | Nine reference layouts and 81 correctness checks passed |
+| 7. Measurements | Pilot, J1/J2 diagnostic and J2/C6 replication complete | Main multi-size study pending |
+| 8. Analysis | In progress | Investigator reviewed all five pilot predictions and challenged cross-language attribution |
 | 9. Validity | Pending | Review confounders and scope |
 | 10. Communication | Pending | Report, mock Q&A and assessment |
 
@@ -51,6 +51,7 @@ Decimal MB. Each row has 17 bytes of logical data. Estimates assume 8-byte nativ
 | C3 | Sequential pointers into a contiguous vector | 32 | 160 MB |
 | C4 | Permuted pointers into a contiguous vector | 32 | 160 MB |
 | C5 | Permuted pointers to separately allocated records | 32 before allocator costs | 160 MB before allocator costs |
+| C6 | Sequential pointers to separately allocated records | 32 before allocator costs | 160 MB before allocator costs |
 
 All scans are linear. At N rows, reading both query fields for every record uses 9N logical bytes, or 45 MB at the largest size. If status is tested first and only S successful transactions require amount reads, the logical field demand is N + 8S bytes. Compiler transformations and cache-line transfers can change observed traffic.
 
@@ -156,6 +157,25 @@ Per-process cycles per transaction: J1 13.3784, 13.3713, 13.1202; J2 17.9307, 17
 
 **Next investigation.** Inspect compiled query loops or vary access layout in a controlled experiment to determine which instruction differences account for the additional cycles. Cache/memory-stall attribution would require a separate supported counter tool. Results remain specific to these diagnostic processes on this hardware.
 
+### Phase 8 · Sequential object cross-language follow-up
+
+The investigator challenged the broad claim that representation is more important than language choice, observing that the original matrix had no C++ counterpart for sequentially allocated Java objects. The original H1–H5 predictions and eight-layout pilot remain unchanged. C6 was added after the pilot as an exploratory follow-up (no new directional hypothesis was preregistered).
+
+C6 uses the same vector of unique_ptr<Tx> and query function as C5, but allocates each object in logical row order. J2 similarly constructs individual objects in logical row order. Both traverse their contiguous reference/pointer collections in that same order. This holds the query inputs and traversal sequence constant; it does not guarantee identical physical addresses, object size, allocation stride, or generated code. Java compressed references are four bytes and native pointers are eight bytes. The modeled C6 element storage is at least 160 MB at 5M rows, excluding allocator overhead.
+
+The frozen dataset was unchanged. All 81 checks passed (36 study cases and 45 edge cases). For the new comparison, five fresh JVM processes and five fresh C++ processes ran at five million rows using the original harnesses. Every process had three one-second warm-ups and five one-second measured intervals. Three blocks ran J2 before C6 and two ran C6 before J2. All 50 measured intervals were audited. Java GC logs showed 15 pauses, last at 0.277 seconds of JVM uptime, before measured intervals. The system reported AC and no thermal warning during the run and afterward.
+
+| Block | J2 median ms | C6 median ms | C6 time reduction |
+|---|---:|---:|---:|
+| 1 | 27.541 | 19.403 | 29.55% |
+| 2 | 28.950 | 19.324 | 33.25% |
+| 3 | 28.126 | 19.289 | 31.42% |
+| 4 | 28.142 | 19.205 | 31.75% |
+| 5 | 28.080 | 19.355 | 31.07% |
+| Median of process medians | 28.126 | 19.324 | 31.29% |
+
+Median paired reduction 31.42%, observed paired range 29.55–33.25%. C6 completed the same workload faster in all five blocks. The measured time difference is stable for this dataset and machine. The comparison remains between complete implementations, including compiler/JIT and allocator/layout differences, with distinct timing harnesses. It does not isolate a pure language-runtime effect. The original J1/C1 and J3/C5 comparisons are still pilot-only, and C6 has not been timed at smaller sizes. A general ranking of language choice and representation is premature.
+
 ### Open investigation
 
-Review warm-up and timing variation before starting the main study. The schedule contains 160 independent process launches grouped into five blocks. Check the eight-case pilot before the main study. The C++ harness reads its monotonic clock after each scan, whereas JMH uses a different loop. This matters for very short operations. Possible core migration, JVM relocation, compiler choices and harness effects remain open threats to validity.
+Review warm-up and timing variation before starting the main study. The initial eight-layout schedule contained 160 independent process launches. The expanded nine-layout schedule contains 180, grouped into five blocks. Check the eight-case pilot before the main study. The C++ harness reads its monotonic clock after each scan, whereas JMH uses a different loop. This matters for very short operations. Possible core migration, JVM relocation, compiler choices and harness effects remain open threats to validity.

@@ -1,6 +1,6 @@
 # Transaction memory lab
 
-One single-threaded query across eight layouts. Sum successful amounts strictly above 100,000 cents, using a signed 64-bit accumulator. Dataset construction, parsing and field-by-field checks are outside the timed scans.
+One single-threaded query across nine layouts. Sum successful amounts strictly above 100,000 cents, using a signed 64-bit accumulator. Dataset construction, parsing and field-by-field checks are outside the timed scans.
 
 ## Start here
 
@@ -16,7 +16,7 @@ done
 ./lab.sh check
 ```
 
-This regenerates about 128 MB of inputs on first use. Expect 72 checks. Five edge fixtures cover empty input, threshold boundaries, all failed, all eligible and a sum over 32-bit range. Each language validates every row in order. The Python oracle, frozen checksums and expected results live in scripts/generate.py and checks/manifest.json. The reference verification output is in checks/validation.csv. Fresh results go into build/. Python 3.9.6 was used for the frozen inputs. Generation stops if the manifest changes.
+This regenerates about 128 MB of inputs on first use. Expect 81 checks. Five edge fixtures cover empty input, threshold boundaries, all failed, all eligible and a sum over 32-bit range. Each language validates every row in order. The Python oracle, frozen checksums and expected results live in scripts/generate.py and checks/manifest.json. The reference verification output is in checks/validation.csv. Fresh results go into build/. Python 3.9.6 was used for the frozen inputs. Generation stops if the manifest changes.
 
 ## Write the critical loops yourself
 
@@ -40,6 +40,7 @@ All variants read one immutable file per size. Seed 20261229. For each size, one
 | C2 | Contiguous native records | Logical order |
 | C3 / C4 | Same pointer loop | Contiguous target storage in logical or permuted order |
 | C5 | Vector of owning pointers | Individual allocations in permuted order |
+| C6 | Vector of owning pointers | Individual allocations in logical order |
 
 Each row has a logical index and a shuffled slot. For the permuted layouts the loader constructs or writes the record in slot order and puts its reference at the logical index. A scan always observes the original status and amount sequence. The JVM can relocate objects. Allocator order alone cannot prove physical dispersion.
 
@@ -48,9 +49,10 @@ The little-endian header holds eight ASCII bytes TXSCAN01 followed by three int6
 ## Experiment commands
 
 ```bash
-./lab.sh plan    # list the randomized 160-process schedule without timing
+./lab.sh plan    # list the randomized 180-process schedule without timing
 ./lab.sh pilot   # one block at 5 million rows, excluded from the main study
 ./lab.sh full    # five randomized blocks, all four sizes
+./lab.sh sequential # five paired J2/C6 process blocks at 5 million rows
 ```
 
 Keep the machine on AC power and record other activity. Review the pilot for warm-up trends before the main study. Retain the timestamped runs directory. Each run saves commands, configuration, source checksums, raw interval logs and a long-form CSV. A COMPLETE marker is written only after every scheduled interval finishes. Pilot and full timings are not included in this checkpoint.
@@ -70,3 +72,5 @@ This separate macOS-only runner uses the public proc_pid_rusage RUSAGE_INFO_V4 p
 The diagnostic output is in runs/*-counters. Use `python3 scripts/audit_counters.py <run-directory>` to independently derive the per-row metrics, CPI and process medians. The initial run had a Mach CPU-time unit correction documented in its archive and RESEARCH.md. Its original raw snapshots were retained. The fixed collector converts ticks to nanoseconds before recording them. The process hardware counters remain process-wide, even when the single query thread accounts for almost all CPU time.
 
 J1/J2 diagnostic timings are supplemental and must never be merged with primary JMH timings.
+
+C6 uses the same owning-pointer aggregation as C5, with allocation and query traversal in logical order. This makes J2/C6 a closer cross-language structural comparison. Actual object addresses remain allocator- and GC-dependent. Use `python3 scripts/audit_sequential.py <run-directory>` to audit the 50 measured interval averages and compute paired results.
