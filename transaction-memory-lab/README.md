@@ -58,3 +58,15 @@ Keep the machine on AC power and record other activity. Review the pilot for war
 Each cell has a fresh process, one query thread, three one-second warm-up intervals and five one-second measured intervals. JMH returns and consumes a sum and writes fork-level JSON plus GC logs. Java uses a fixed 1 GiB G1 heap. Native Google Benchmark was unavailable. The native harness uses steady_clock, separate compilation without LTO, an observable compiler barrier and explicit sum checks. Clang builds with -O3 -DNDEBUG. The native clock is read per scan, unlike JMH's timed loop. Consider that overhead for short scans. The Java setup and teardown check totals outside timing.
 
 Aggregate intervals to a median per process, then compare the medians across five process rounds. Preserve paired round reductions and their spread. Never treat 25 within-process intervals as 25 independent processes. Distinguish measured timings, estimated bytes, and whole-process memory. This runner does not claim to measure DRAM traffic or hardware counters. See RESEARCH.md for predictions and scope.
+
+## Apple Silicon J1/J2 hardware diagnostic
+
+```bash
+./scripts/profile-counters.sh
+```
+
+This separate macOS-only runner uses the public proc_pid_rusage RUSAGE_INFO_V4 process-accounting interface with a small JNI library. It reads cumulative CPU cycles and instructions around groups of complete scans. The original JMH benchmarks and canonical dataset are unchanged. Warm-up is 300 full scans, followed by five 40-scan windows in each of three fresh processes per layout. The script checks every total, verifies the frozen inputs, and records raw before/after snapshots, GC/JIT activity, elapsed time, process and query-thread CPU time, and physical footprint. Zero or unavailable hardware counters become blank derived values. Cache misses, stall cycles and DRAM traffic are not exposed by this interface. The other profiler capability probes are retained as separate logs.
+
+The diagnostic output is in runs/*-counters. Use `python3 scripts/audit_counters.py <run-directory>` to independently derive the per-row metrics, CPI and process medians. The initial run had a Mach CPU-time unit correction documented in its archive and RESEARCH.md. Its original raw snapshots were retained. The fixed collector converts ticks to nanoseconds before recording them. The process hardware counters remain process-wide, even when the single query thread accounts for almost all CPU time.
+
+J1/J2 diagnostic timings are supplemental and must never be merged with primary JMH timings.

@@ -1,6 +1,6 @@
 # The cost of memory representation in Java and C++
 
-Research notebook · 29 December 2026 · Implementation checkpoint before performance measurement
+Research notebook · 29 December 2026 · Pilot and hardware diagnostic checkpoint
 
 **Decision.** For repeated, single-threaded in-memory transaction scans, is there enough benefit to justify further work on Java data layout or a C++ implementation? This study cannot establish migration costs, production latency or a general language ranking.
 
@@ -12,7 +12,7 @@ Research notebook · 29 December 2026 · Implementation checkpoint before perfor
 | 4. Model | Storage sizes checked | Cache and bandwidth models remain illustrative |
 | 5. Design | Defined | Fixed data, preserved predicate order and planned process rounds |
 | 6. Implementation | Verified | Eight reference layouts and 72 correctness checks passed |
-| 7. Measurements | Pending | Review pilot warm-up, then collect raw measurements |
+| 7. Measurements | Pilot and J1/J2 diagnostic complete | Main multi-size study pending |
 | 8. Analysis | Pending | Investigator interprets results first, then a targeted follow-up |
 | 9. Validity | Pending | Review confounders and scope |
 | 10. Communication | Pending | Report, mock Q&A and assessment |
@@ -108,6 +108,54 @@ With short-circuit filtering at the source level, the largest scan needs five mi
 
 A Java instrumentation agent reported a 32-byte shallow object and 4-byte reference stride. C++ sizeof reported a 24-byte struct and 8-byte raw and owning pointers. These observations validate the storage model on this build. They do not establish whole-process memory or allocator overhead. The Java agent is excluded from timings.
 
+### Phase 7 · Pilot on 29 December 2026, Pacific time
+
+The pilot ran on AC power in the writable clone at 6bb45f7f. Compared with the published project at 1cccbf1f the only changes in the project tree are the IDE ignore file and workflow guide. Benchmark sources and input definitions match. The run ID 20261230T003412Z-pilot uses UTC.
+
+One fresh measured process per layout, one thread, 5,000,000 rows, three 1-second warm-up intervals and five 1-second measurement intervals. The table shows the median and range of the five interval averages. Throughput is 5 million divided by that median time. No interval was dropped. Exclude these data from the main comparison.
+
+| Layout | Warm-up 1 / 2 / 3 (ms per scan) | Median (ms) | Min–max (ms) | Million rows/s |
+|---|---|---:|---:|---:|
+| C1 | 16.882 / 16.843 / 16.694 | 16.876 | 16.744–17.234 | 296.3 |
+| C2 | 17.335 / 18.674 / 17.209 | 17.103 | 16.832–19.298 | 292.4 |
+| C3 | 19.203 / 23.879 / 20.834 | 19.360 | 19.119–19.515 | 258.3 |
+| C4 | 39.561 / 44.231 / 40.093 | 39.434 | 38.907–42.671 | 126.8 |
+| C5 | 45.212 / 45.894 / 45.294 | 45.229 | 44.058–47.508 | 110.5 |
+| J1 | 23.952 / 21.985 / 21.084 | 21.035 | 20.995–21.143 | 237.7 |
+| J2 | 29.751 / 28.563 / 28.381 | 28.319 | 27.947–29.178 | 176.6 |
+| J3 | 44.086 / 44.135 / 43.369 | 43.777 | 43.534–47.020 | 114.2 |
+
+All 72 checks passed before measurement. The 40 measured intervals matched the harness outputs. Java reported six early GC pauses, all before 0.5 seconds of JVM uptime. None were logged during the measured intervals. The Mac reported no thermal warning before or after the run. There was no direct measurement of CPU core placement, cache misses or memory traffic.
+
+C2 interval averages in order were 17.103, 16.832, 17.283, 19.298 and 17.058 ms. The source of the fourth interval's increase is unknown. These five intervals share a process. They offer no estimate of between-process repeatability. Leave the H1–H5 predictions unchanged.
+
+### Phase 7 · J1 versus J2 hardware counter follow-up
+
+**Investigation objective.** The investigator proposed fewer reference loads as a cause of the Java primitive-array advantage. We recorded a separate diagnostic to distinguish instruction-count effects from changes in average cycles per instruction. The experiment does not independently vary indirection or measure cache misses.
+
+**Protocol.** Apple M1, OpenJDK 21.0.10, same five-million-row canonical dataset and J1/J2 query functions. SHA-256 d03077efb5dd2cb4a5254115ded0e5821cb495358738cbd9ab8788ccb47b9e65. Three fresh JVM processes per layout, 300 warm-up scans, five 40-scan diagnostic windows per process. Each scan checked the expected sum and consumed it through a volatile field. Mac remained on AC and no thermal warning was reported at either endpoint. Each process is an independent unit. The three randomly ordered blocks all happened to run J2 first, so order effects remain possible. Connection to the machine briefly dropped but all six processes and 30 windows completed and were audited. No intervals were excluded.
+
+**Metric provenance.** The public macOS proc_pid_rusage RUSAGE_INFO_V4 interface reads cumulative process CPU cycles and instructions. A JNI snapshot outside each group of scans measures their differences. Record cycles and instructions per transaction, CPI (cycles/instructions), query-thread CPU time, process CPU time, GC counts, JIT compilation time, physical footprint and resident size. These counters include JVM background threads and OS work attributed to the process. xctrace list templates exited with signal 9; powermetrics required root. No privileged configuration was attempted. L1/L2 cache misses, memory stall cycles, actual DRAM traffic and core residency remain unavailable. Page-ins are OS accounting and cannot substitute for cache misses. No values are inferred for unsupported metrics.
+
+**Observed results.** Median of three process medians, each based on five windows. MB uses decimal units.
+
+| Metric | J1 | J2 |
+|---|---:|---:|
+| Cycles per transaction | 13.3713 | 17.7691 |
+| Instructions per transaction | 6.4071 | 8.5658 |
+| CPI | 2.0750 | 2.0675 |
+| Diagnostic ms per scan | 21.3512 | 28.4945 |
+| OS process physical footprint (MB) | 324.55 | 476.35 |
+| Measured-window GC collection count (all processes) | 0 | 0 |
+| Compilation time delta (sum across measured windows, ms) | 1 | 3 |
+| Median process/query-thread CPU-time ratio | 1.0005 | 1.0009 |
+
+Per-process cycles per transaction: J1 13.3784, 13.3713, 13.1202; J2 17.9307, 17.4968, 17.7691. Per-process instructions per transaction: J1 6.4473, 6.4026, 6.4071; J2 8.6728, 8.5658, 8.5335. Every process produced positive counter deltas. J2's median instruction count was 33.7% higher and cycles per row 32.9% higher; CPI was nearly equal (−0.36%). Numerically, the cycle difference follows the extra retired instructions with similar aggregate CPI. This supports investigating extra instructions in the object traversal, including reference addressing, control flow and generated code. It does not isolate pointer indirection or disprove a cache effect. The measured physical footprint includes the runtime and cannot be interpreted as dataset bytes alone. J2 resident memory varied substantially across runs. No measured-window GC was recorded. Primary JMH results remain separate.
+
+**Audit correction.** The first collector incorrectly labeled raw Mach CPU-time ticks as nanoseconds. The observed mach_timebase_info was 125/3. The exact conversion was applied to raw user/system deltas in a separate audit, with original files and source hashes preserved. Hardware cycles and instructions, wall time, and thread CPU time were unaffected. A corrected native implementation was compiled and a short independent smoke run confirmed process/query-thread CPU-time ratio of 1.00575; that smoke is excluded from the table. Use audited-intervals.csv and audited-process-medians.csv in the saved archive. The original derived CPU-time ratio is invalid. Corrected collector now converts ticks and checks process/query-thread time consistency.
+
+**Next investigation.** Inspect compiled query loops or vary access layout in a controlled experiment to determine which instruction differences account for the additional cycles. Cache/memory-stall attribution would require a separate supported counter tool. Results remain specific to these diagnostic processes on this hardware.
+
 ### Open investigation
 
-No timed experiments have run. The schedule contains 160 independent process launches grouped into five blocks. Check the eight-case pilot before the main study. The C++ harness reads its monotonic clock after each scan, whereas JMH uses a different loop. This matters for very short operations. Possible core migration, JVM relocation, compiler choices and harness effects remain open threats to validity.
+Review warm-up and timing variation before starting the main study. The schedule contains 160 independent process launches grouped into five blocks. Check the eight-case pilot before the main study. The C++ harness reads its monotonic clock after each scan, whereas JMH uses a different loop. This matters for very short operations. Possible core migration, JVM relocation, compiler choices and harness effects remain open threats to validity.
