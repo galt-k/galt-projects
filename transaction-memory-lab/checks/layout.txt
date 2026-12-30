@@ -1,0 +1,2 @@
+Java shallow Tx bytes=32, reference array stride=4
+Tx bytes=24, alignment=8, pointer bytes=8, unique_ptr bytes=8, id/cents/status offsets=0/8/16
